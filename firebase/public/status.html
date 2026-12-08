@@ -2549,8 +2549,11 @@ Canvas LMS | https://status.instructure.com/ | Learning management system | scho
     }
 
     // Fire-and-forget after CRUD, mirroring the old checkSystemStatus(false).
+    // Forced: a debounced call is silently skipped when any check ran in the
+    // last minute, leaving the edit unseen until the next 15-min sweep.
+    // Every caller is an admin-only edit, and force requires admin.
     function triggerBackgroundCheck() {
-      checkNow().catch(function(err) {
+      checkNow({ force: true }).catch(function(err) {
         console.warn('Background checkNow failed:', err);
       });
     }
@@ -2558,6 +2561,71 @@ Canvas LMS | https://status.instructure.com/ | Learning management system | scho
     // ========== INCIDENTS & SCHEDULED MAINTENANCE ==========
 
     let activeIncidents = [];
+
+    // Offer an all-clear email to the groups that got the original notice.
+    function offerAllClear(inc) {
+      if (!inc || !Array.isArray(inc.notifiedGroupIds) || !inc.notifiedGroupIds.length) return;
+      const isMaint = inc.type === 'maintenance';
+      openNotifyModal({
+        modalTitle: isMaint ? 'Notify by Email — Maintenance Complete' : 'Notify by Email — All Clear',
+        incidentId: null,
+        templateUsed: isMaint ? 'Maintenance Notice' : 'Incident Notice',
+        subject: (isMaint ? '[Completed] ' : '[Resolved] ') + (inc.title || ''),
+        messageText: 'All affected systems are operating normally again.',
+        color: '#2e7d32',
+        colorDeep: '#1d5a23',
+        label: isMaint ? 'Maintenance Complete' : 'Incident Resolved',
+        title: inc.title || (isMaint ? 'Maintenance complete' : 'Incident resolved'),
+        systems: inc.systemNames || [],
+        pill: { text: 'All Clear', color: '#1e7e34' },
+        preCheckedGroupIds: inc.notifiedGroupIds
+      });
+    }
+
+    // Active incidents (and maintenance in its window) override a system's
+    // manual status in the sweep, same test as overlayFor() in lib/status.js.
+    function overridingIncidentsFor(systemId) {
+      const now = Date.now();
+      return activeIncidents.filter(function(inc) {
+        if (!Array.isArray(inc.systemIds) || inc.systemIds.indexOf(systemId) < 0) return false;
+        if (inc.type !== 'maintenance') return true;
+        const s = toDate(inc.startAt), e = toDate(inc.endAt);
+        return (!s || s.getTime() <= now) && (!e || e.getTime() >= now);
+      });
+    }
+
+    // A manual status is ignored while an incident covers the system, so a
+    // saved "Operational" silently changed nothing. Ask to clear the
+    // incident: resolve it if this is its only system, else take this
+    // system off it. Returns incidents resolved here (for the all-clear).
+    async function clearIncidentsBlockingOverride(systemId, systemName, override) {
+      const blocking = overridingIncidentsFor(systemId);
+      const resolved = [];
+      for (const inc of blocking) {
+        const isMaint = inc.type === 'maintenance';
+        const effect = isMaint ? 'Maintenance' : ((STATUS_META[inc.severity] || STATUS_META.down).label);
+        const wanted = (STATUS_META[override] || {}).label || override;
+        const onlyThis = inc.systemIds.length === 1;
+        const question = (isMaint ? 'Maintenance' : 'Active incident') + ' "' + (inc.title || 'Untitled') + '" '
+          + 'keeps ' + systemName + ' at ' + effect + ', so "' + wanted + '" will not show while it is open.\n\n'
+          + (onlyThis
+            ? 'Mark it resolved now?'
+            : 'It also covers ' + (inc.systemIds.length - 1) + ' other system(s). Take ' + systemName + ' off it now?');
+        if (!confirm(question)) continue;
+        if (onlyThis) {
+          await resolveIncident(inc.id);
+          resolved.push(inc);
+        } else {
+          const keep = inc.systemIds.map(function(id, i) { return id === systemId ? -1 : i; })
+            .filter(function(i) { return i >= 0; });
+          await updateItem('incidents', inc.id, {
+            systemIds: keep.map(function(i) { return inc.systemIds[i]; }),
+            systemNames: keep.map(function(i) { return (inc.systemNames || [])[i]; }).filter(Boolean)
+          });
+        }
+      }
+      return resolved;
+    }
 
     function incWindowText(inc) {
       if (inc.type !== 'maintenance') {
@@ -3488,13 +3556,23 @@ Canvas LMS | https://status.instructure.com/ | Learning management system | scho
 
       try {
         await updateItem('monitoredSystems', id, systemData);
-        alert('System updated successfully!');
-        closeEditModal();
-        openManageModal();
-        triggerBackgroundCheck();
       } catch (error) {
         alert('Error updating system: ' + (error.message || error));
+        return false;
       }
+      let resolved = [];
+      if (systemData.statusOverride) {
+        try {
+          resolved = await clearIncidentsBlockingOverride(id, systemData.name || 'this system', systemData.statusOverride);
+        } catch (error) {
+          alert('System saved, but the incident could not be updated: ' + (error.message || error));
+        }
+      }
+      alert('System updated successfully!');
+      closeEditModal();
+      openManageModal();
+      triggerBackgroundCheck();
+      if (resolved.length) offerAllClear(resolved[0]); // one notify modal at a time
       return false;
     }
 
@@ -3637,24 +3715,7 @@ Canvas LMS | https://status.instructure.com/ | Learning management system | scho
           alert('Could not resolve: ' + (error.message || error));
           return;
         }
-        // Offer an all-clear to the groups that got the original notice.
-        if (inc && Array.isArray(inc.notifiedGroupIds) && inc.notifiedGroupIds.length) {
-          const isMaint = inc.type === 'maintenance';
-          openNotifyModal({
-            modalTitle: isMaint ? 'Notify by Email — Maintenance Complete' : 'Notify by Email — All Clear',
-            incidentId: null,
-            templateUsed: isMaint ? 'Maintenance Notice' : 'Incident Notice',
-            subject: (isMaint ? '[Completed] ' : '[Resolved] ') + (inc.title || ''),
-            messageText: 'All affected systems are operating normally again.',
-            color: '#2e7d32',
-            colorDeep: '#1d5a23',
-            label: isMaint ? 'Maintenance Complete' : 'Incident Resolved',
-            title: inc.title || (isMaint ? 'Maintenance complete' : 'Incident resolved'),
-            systems: inc.systemNames || [],
-            pill: { text: 'All Clear', color: '#1e7e34' },
-            preCheckedGroupIds: inc.notifiedGroupIds
-          });
-        }
+        offerAllClear(inc);
         return;
       }
       const deleteBtn = e.target.closest('.inc-delete');

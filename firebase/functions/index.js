@@ -125,7 +125,9 @@ async function maybeSendAlerts(transitions) {
 }
 
 exports.statusCheck = onSchedule(
-  { schedule: 'every 15 minutes', timeoutSeconds: 180, secrets: [GMAIL_SA_KEY] },
+  // 512MiB: the default 256MiB ran out while fetching every status page at
+  // once (googleapis alone is a large share of the heap), killing the sweep.
+  { schedule: 'every 15 minutes', timeoutSeconds: 180, memory: '512MiB', secrets: [GMAIL_SA_KEY] },
   async () => {
     const results = await runAllChecks(db);
     console.log(`Status check complete: ${results.length} systems checked`);
@@ -133,7 +135,7 @@ exports.statusCheck = onSchedule(
   }
 );
 
-exports.checkNow = onCall({ timeoutSeconds: 150, secrets: [GMAIL_SA_KEY] }, async (req) => {
+exports.checkNow = onCall({ timeoutSeconds: 150, memory: '512MiB', secrets: [GMAIL_SA_KEY] }, async (req) => {
   await assertAllowed(req.auth);
 
   // Optional: wipe one system's uptime history (statusResults doc + its
