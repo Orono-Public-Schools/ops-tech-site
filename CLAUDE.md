@@ -49,6 +49,11 @@ firebase deploy --only "functions:sendEmail,functions:statusCheck,..."   # by na
   set in the environment.
 - After editing an HTML page's inline `<script type="module">`, syntax-check it before
   deploying (extract the script block and `node --check`).
+- `statusCheck` and `checkNow` need `memory: '512MiB'`. At the 256MiB default they ran out of
+  memory (all status pages fetched at once, `googleapis` loaded at startup). The killed instance
+  made Check Now fail with a bare "internal" error and dropped sweeps (fixed 2026-12-08, v2.6.3).
+- Active incidents (and maintenance in its window) override a system's `statusOverride` in the
+  sweep. The edit form offers to resolve the incident when a manual status is set.
 - `firebase-admin` v14+ has no namespaced API (`admin.firestore()` is gone) — functions use the modular
   imports (`firebase-admin/app`, `firebase-admin/firestore`). Keep it that way when adding code.
 - After `npm install -g firebase-tools`, npm 11 can drop the `firebase` command shim. If `firebase` is
