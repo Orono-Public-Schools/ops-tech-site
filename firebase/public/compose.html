@@ -768,6 +768,11 @@
       font-size: 0.8em;
       margin-top: 6px;
     }
+    .intro-image-group {
+      margin: 16px 0 0;
+      padding-top: 14px;
+      border-top: 1px dashed #e8eaf1;
+    }
 
     /* ========== ADD / REMOVE TOPIC ========== */
     .add-topic-btn {
@@ -1981,7 +1986,22 @@
                     <span class="material-icons">delete</span>
                   </button>
                 </div>
-                <small class="hint">Appears at the top of the email body, before all topics</small>
+                <small class="hint">Appears at the top of the email body, before all topics. Leave it blank and the email starts straight at the first topic.</small>
+                <div class="form-group intro-image-group">
+                  <label for="introImage_url">Intro Image <span style="font-weight:300;color:#888;">(optional — shown above the intro text)</span></label>
+                  <input type="url" id="introImage_url" name="introImage_url" placeholder="https://example.com/banner.png" oninput="updatePreview()">
+                  <div class="image-size-control" style="margin-top:12px;">
+                    <label>
+                      <span>Image Width</span>
+                      <span class="size-value" id="introImage_size_value">100%</span>
+                    </label>
+                    <input type="range" id="introImage_size" min="10" max="100" step="5" value="100" oninput="updateIntroImageSize()">
+                  </div>
+                  <div class="form-group" style="margin-top:12px;">
+                    <label for="introImage_link">Link URL <span style="font-weight:300;color:#888;">(optional — makes the image clickable)</span></label>
+                    <input type="url" id="introImage_link" name="introImage_link" placeholder="https://www.orono.k12.mn.us" oninput="updatePreviewDebounced()">
+                  </div>
+                </div>
               </div>
 
               <!-- Typography defaults -->
@@ -2890,7 +2910,7 @@
     // Preview elements carry data-pv="token token…" hooks (only while pvMarkers is on,
     // so sent/copied HTML stays clean). A focused form field resolves to one token.
     var PV_LABELS = {
-      subject: 'Subject', subheading: 'Subheading', intro: 'Intro', outro: 'Outro',
+      subject: 'Subject', subheading: 'Subheading', intro: 'Intro', introImage: 'Intro image', outro: 'Outro',
       header: 'Header', footer: 'Footer logo',
       title: 'All topic titles', desc: 'All topic descriptions', button: 'All buttons'
     };
@@ -2910,6 +2930,7 @@
       if (direct[id]) return direct[id];
       if (/^headerIcon_/.test(id)) return 'header';
       if (/^footerLogo_/.test(id)) return 'footer';
+      if (/^introImage_/.test(id)) return 'introImage';
       var m = id.match(/^topic([A-Za-z0-9]+)_(title_size|desc_size)$/);
       if (m) return 'topic:' + m[1] + ':' + (m[2] === 'title_size' ? 'title' : 'desc');
       if (el.closest('#intro_container')) return 'intro';
@@ -3153,6 +3174,7 @@
         outro:      quillInstances['outro'] ? quillInstances['outro'].root.innerHTML : '',
         headerIcon: collectHeaderIcon(),
         footerLogo: collectFooterLogo(),
+        introImage: collectIntroImage(),
         typography: collectTypography(),
         topics:     collectTopics()
       };
@@ -3182,6 +3204,7 @@
 
       restoreHeaderIcon(formData.headerIcon);
       restoreFooterLogo(formData.footerLogo);
+      restoreIntroImage(formData.introImage);
       restoreTypography(formData.typography);
 
       var ids = topicCardIds();
@@ -3272,6 +3295,38 @@
       document.getElementById('footerLogo_size').value = d.width || 160;
       document.getElementById('footerLogo_size_value').textContent = (d.width || 160) + 'px';
       setFooterAlign(d.align || 'center');
+    }
+
+    // ── Intro image (optional, centered above the intro text) ──
+    function updateIntroImageSize() {
+      var slider = document.getElementById('introImage_size');
+      document.getElementById('introImage_size_value').textContent = slider.value + '%';
+      updatePreview();
+    }
+    function collectIntroImage() {
+      return {
+        url:   document.getElementById('introImage_url').value || '',
+        width: parseInt(document.getElementById('introImage_size').value) || 100,
+        link:  document.getElementById('introImage_link').value || ''
+      };
+    }
+    function restoreIntroImage(d) {
+      d = d || {};
+      document.getElementById('introImage_url').value  = d.url || '';
+      document.getElementById('introImage_link').value = d.link || '';
+      document.getElementById('introImage_size').value = d.width || 100;
+      document.getElementById('introImage_size_value').textContent = (d.width || 100) + '%';
+    }
+
+    // True when rich text has nothing visible: no text, no images. Catches
+    // what Quill leaves behind after a clear (alignment classes, empty
+    // <strong>, empty list items), not only bare <p><br></p>.
+    function isBlankRichText(html) {
+      if (!html) return true;
+      var div = document.createElement('div');
+      div.innerHTML = html;
+      if (div.querySelector('img, iframe, video, hr')) return false;
+      return !div.textContent.replace(/[\s ​﻿]+/g, '');
     }
 
     // Update image size display and preview
@@ -3535,7 +3590,6 @@
         primaryGray: '#4a4a4a'
       };
 
-      var EMPTY_CONTENT = /^(<p>(<br>|&nbsp;|\s)*<\/p>\s*)+$/;
       var typo = collectTypography();
 
       var html = '<div style="font-family: Arial, Helvetica, sans-serif; max-width: 800px; margin: 0 auto; background: #f0f2f5; padding: 20px;">';
@@ -3592,9 +3646,21 @@
       // Content body
       html += '<div style="background: white; padding: 30px; border-radius: 0 0 8px 8px;">';
 
-      // Intro text
-      if (intro && !EMPTY_CONTENT.test(intro)) {
-        html += '<div' + pv('intro') + ' style="color: ' + BRAND_COLORS.primaryGray + '; font-size: ' + (typo.introSize || 16) + 'px; margin-bottom: 28px; padding-bottom: 22px; border-bottom: 2px solid #e8ecf4;">' + processQuillHTML(intro) + '</div>';
+      // Intro: optional image, then optional text. With neither, nothing is
+      // rendered (no spacer, no divider) and the body starts at topic 1.
+      var introImg = collectIntroImage();
+      var hasIntroText = !isBlankRichText(intro);
+      if (introImg.url || hasIntroText) {
+        var introHtml = '';
+        if (introImg.url) {
+          var iImg = '<img src="' + introImg.url + '" style="width: ' + introImg.width + '%; max-width: 100%; height: auto; display: block; margin: 0 auto; border-radius: 8px;" alt="">';
+          if (introImg.link) iImg = '<a href="' + introImg.link + '" style="text-decoration: none;">' + iImg + '</a>';
+          introHtml += '<div' + pv('introImage') + ' style="text-align: center;' + (hasIntroText ? ' margin-bottom: 18px;' : '') + '">' + iImg + '</div>';
+        }
+        if (hasIntroText) {
+          introHtml += '<div' + pv('intro') + '>' + processQuillHTML(intro) + '</div>';
+        }
+        html += '<div style="color: ' + BRAND_COLORS.primaryGray + '; font-size: ' + (typo.introSize || 16) + 'px; margin-bottom: 28px; padding-bottom: 22px; border-bottom: 2px solid #e8ecf4;">' + introHtml + '</div>';
       }
 
       if (template === 'hero') {
@@ -3672,7 +3738,7 @@
       }
 
       // Outro text
-      if (outro && !EMPTY_CONTENT.test(outro)) {
+      if (!isBlankRichText(outro)) {
         html += '<div' + pv('outro') + ' style="color: ' + BRAND_COLORS.primaryGray + '; font-size: ' + (typo.outroSize || 16) + 'px; margin-top: 28px; padding-top: 22px; border-top: 2px solid #e8ecf4;">' + processQuillHTML(outro) + '</div>';
       }
 
@@ -4289,6 +4355,7 @@
         syncLayoutButtons('');
         setBannerColor('blue');
         setIconPosition('right');
+        restoreIntroImage({});
         formData = {};
         quillInstances = {};
         detachDraft(true);
@@ -4569,6 +4636,7 @@
     // Header icon: browse-library + upload row
     attachImageTools(document.getElementById('headerIcon_url'), 'headerIcon_url');
     attachImageTools(document.getElementById('footerLogo_url'), 'footerLogo_url');
+    attachImageTools(document.getElementById('introImage_url'), 'introImage_url');
 
     function toggleMoreMenu(e) {
       e.stopPropagation();
@@ -4622,7 +4690,7 @@
       flat.subheading = document.getElementById('subheading').value || '';
       flat.intro = quillInstances['intro'] ? quillInstances['intro'].root.innerHTML : '';
       flat.outro = quillInstances['outro'] ? quillInstances['outro'].root.innerHTML : '';
-      var groups = { headerIcon: collectHeaderIcon(), footerLogo: collectFooterLogo(), typography: collectTypography() };
+      var groups = { headerIcon: collectHeaderIcon(), footerLogo: collectFooterLogo(), introImage: collectIntroImage(), typography: collectTypography() };
       Object.keys(groups).forEach(function(g) {
         Object.keys(groups[g]).forEach(function(k) { flat[g + '.' + k] = groups[g][k]; });
       });
@@ -4637,7 +4705,7 @@
     function flattenDraft(d) {
       var flat = {};
       ['template', 'subject', 'subheading', 'intro', 'outro'].forEach(function(k) { flat[k] = d[k] || ''; });
-      ['headerIcon', 'footerLogo', 'typography'].forEach(function(g) {
+      ['headerIcon', 'footerLogo', 'introImage', 'typography'].forEach(function(g) {
         var obj = d[g] || {};
         Object.keys(obj).forEach(function(k) { flat[g + '.' + k] = obj[k]; });
       });
@@ -4784,7 +4852,7 @@
       Object.keys(remote).forEach(function(key) {
         if (key === 'template' || key === 'topicOrder') return;
         if (!shouldApply(key)) return;
-        var g = /^(headerIcon|footerLogo|typography)\.(.+)$/.exec(key);
+        var g = /^(headerIcon|footerLogo|introImage|typography)\.(.+)$/.exec(key);
         if (g) {
           (groupPatch[g[1]] = groupPatch[g[1]] || {})[g[2]] = remote[key];
         } else {
@@ -4794,9 +4862,15 @@
         applied.push(key);
       });
       Object.keys(groupPatch).forEach(function(g) {
-        var cur = g === 'headerIcon' ? collectHeaderIcon() : g === 'footerLogo' ? collectFooterLogo() : collectTypography();
+        var io = {
+          headerIcon: [collectHeaderIcon, restoreHeaderIcon],
+          footerLogo: [collectFooterLogo, restoreFooterLogo],
+          introImage: [collectIntroImage, restoreIntroImage],
+          typography: [collectTypography, restoreTypography]
+        }[g];
+        var cur = io[0]();
         Object.assign(cur, groupPatch[g]);
-        (g === 'headerIcon' ? restoreHeaderIcon : g === 'footerLogo' ? restoreFooterLogo : restoreTypography)(cur);
+        io[1](cur);
       });
 
       if (applied.length) {
@@ -5016,6 +5090,7 @@
       document.getElementById('subheading').value = draft.subheading || '';
       restoreHeaderIcon(draft.headerIcon);
       restoreFooterLogo(draft.footerLogo);
+      restoreIntroImage(draft.introImage);
       if (quillInstances['intro']) setQuillHtml(quillInstances['intro'], draft.intro || '');
       if (quillInstances['outro']) setQuillHtml(quillInstances['outro'], draft.outro || '');
 
@@ -5127,6 +5202,7 @@
       if (id === 'subject' || id === 'subheading') return id;
       if (/^headerIcon_/.test(id) || el.closest('[data-color], [data-pos]')) return 'headerIcon';
       if (/^footerLogo_/.test(id) || el.closest('#footerAlignButtons')) return 'footerLogo';
+      if (/^introImage_/.test(id)) return 'introImage';
       if (/^typo_/.test(id)) return 'typography';
       return null;
     }
@@ -5189,7 +5265,7 @@
     function fieldLabel(key) {
       if (!key) return 'viewing';
       var names = { subject: 'subject', subheading: 'subheading', intro: 'intro', outro: 'outro',
-                    headerIcon: 'header', footerLogo: 'footer logo', typography: 'typography' };
+                    headerIcon: 'header', footerLogo: 'footer logo', introImage: 'intro image', typography: 'typography' };
       if (names[key]) return names[key];
       var m = /^topics\.([^.]+)(?:\.(\w+))?$/.exec(key);
       if (!m) return key;
@@ -5209,7 +5285,7 @@
         push(box && box.closest('.intro-outro-group') && q('.collapse-head-title', box.closest('.intro-outro-group')));
       }
       else if (key === 'typography') push(q('.typography-group .collapse-head-title'));
-      else if (key === 'headerIcon' || key === 'footerLogo') {
+      else if (key === 'headerIcon' || key === 'footerLogo' || key === 'introImage') {
         var f = document.getElementById(key + '_url');
         push(f && f.closest('.form-group') && q('label', f.closest('.form-group')));
       }
@@ -5304,6 +5380,7 @@
     window.updateHeaderIconSize = updateHeaderIconSize;
     window.setFooterAlign = setFooterAlign;
     window.updateFooterLogoSize = updateFooterLogoSize;
+    window.updateIntroImageSize = updateIntroImageSize;
     window.updatePreview = updatePreview;
     window.updatePreviewDebounced = updatePreviewDebounced;
     window.updateImageSize = updateImageSize;
