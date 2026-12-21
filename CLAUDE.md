@@ -4,12 +4,18 @@ The site runs on **Firebase** (project `ops-tech-ed432`), live at **https://ops-
 (the second hosting target `ops-tech-ed432.web.app` serves the same site). All active code
 lives in the `firebase/` folder.
 
-The old Apps Script web app lives in `legacy-apps-script/` — it now just redirects
-to ops-tech.web.app (cutover 2026-07-23). Don't develop there; only touch `Code.gs`/clasp if
-the redirect itself needs changing (from inside `legacy-apps-script/`: `clasp push --force`, then
-`clasp deploy --deploymentId AKfycbz2w7Le3BFViUITPqWklg9AAWNLAc6knBmJd8KC7jH1l1w4Bg_cFL7VDUbvxRxywzjlkw -d "..."`).
-The old bound spreadsheet (`12COE6cTBRL_HSW9rhC8fvXFth7mhh5BgwqR1gUacJRw`) is a read-only
-backup — never modify it.
+**This repo is public** (`README.md` is the setup guide for other districts). Never commit
+secrets, keys, staff names, or the IDs of Sheets or Drive files that hold staff data: those
+live in Firestore config (set on the Admin page) or Secret Manager. The domain, project ID
+and branding are in the code on purpose; the README lists where.
+
+The old Apps Script web app still runs and just redirects to ops-tech.web.app (cutover
+2026-07-23). Its code was removed from the repo on 2026-12-21; it is kept at the git tag
+`legacy-apps-script-final`. If the redirect ever needs changing, restore the folder outside
+the repo (`git archive legacy-apps-script-final legacy-apps-script | tar -x -C <temp dir>`),
+then from there `clasp push --force` and
+`clasp deploy --deploymentId AKfycbz2w7Le3BFViUITPqWklg9AAWNLAc6knBmJd8KC7jH1l1w4Bg_cFL7VDUbvxRxywzjlkw -d "..."`.
+The old bound spreadsheet is a read-only backup: never modify it.
 
 ## Layout
 
@@ -24,8 +30,11 @@ backup — never modify it.
     (`padding-top: 88px !important`) — adjust it here, not per page.
 - `firebase/functions/` — Cloud Functions (Node 22, us-central1): `statusCheck` (15-min
   status sweep), `checkNow`, `sendEmail`, `sendPreviewEmail`, `processScheduledEmails`
-  (5-min scheduled-email queue sweep). Email functions use secret `GMAIL_SA_KEY`
-  (DWD service account, sends as `config/app.senderEmail`).
+  (5-min scheduled-email queue sweep), `statusSubscribe` / `statusSubscriptionAction` /
+  `notifyStatusSubscribers` (public status emails; subscribe is unauthenticated, so it is
+  rate-limited), `syncStaff` / `scheduledStaffSync` (staff sheet from `config/staffSync`).
+  Email functions use secret `GMAIL_SA_KEY` (DWD service account, sends as
+  `config/app.senderEmail`).
 - `firebase/firestore.rules`, `firebase/storage.rules` — security rules. Permissions come
   from `allowedUsers/{email}.perms` (homePages/links/documentation/images/communications/admin);
   the Admin page assigns them via role presets (Admin / Editor / Tech Specialist view-only).
@@ -69,6 +78,14 @@ firebase deploy --only "functions:sendEmail,functions:statusCheck,..."   # by na
   added to Auth > Authorized domains).
 - Hidden `<select id="template">` on compose.html must list every template value the
   segmented buttons use, or `select.value = x` silently becomes `''`.
+- ClassLink SAML sign-in (verified 2026-07-27) depends on settings that must not change:
+  Firebase SAML provider `saml.classlink` with Service Provider Entity ID
+  `https://classlink.com`; `authDomain` is `ops-tech.web.app` (same-origin auth handler,
+  which keeps `signInWithRedirect` working under storage partitioning); the GCP OAuth web
+  client and ClassLink's Consumer Service Url both point at
+  `https://ops-tech.web.app/__/auth/handler`; ClassLink NameID = staff email. Firebase rejects
+  IdP-initiated SAML, so the LaunchPad tile must be a plain URL app to
+  `https://ops-tech.web.app/signin.html?sso=1`, never ClassLink's "IDP Initiate Login URL".
 
 ## Conventions
 

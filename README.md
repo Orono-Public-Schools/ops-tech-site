@@ -210,8 +210,8 @@ if you don't need it; everything else works without it.
   2027-04-30). Moving to Node 24 is a change to `firebase.json` and `functions/package.json`.
 - Functions use the modular `firebase-admin` imports (`firebase-admin/app`,
   `firebase-admin/firestore`). The older `admin.firestore()` style does not work in v14.
-- `legacy-apps-script/` is the earlier Apps Script version of the site. It is kept for history
-  and is not needed to run anything.
+- The site began as a Google Apps Script web app. That version is not needed to run anything;
+  it is kept in this repository's history at the tag `legacy-apps-script-final`.
 
 ## Questions
 

@@ -1,9 +1,8 @@
 # Node modules
 node_modules/
 
-# Clasp credentials (optional - keep Script ID private if needed)
-# Uncomment the line below if you don't want to share your Script ID
-# .clasp.json
+# Clasp project file (if Apps Script code is ever restored here)
+.clasp.json
 
 # OS specific files
 .DS_Store
@@ -37,6 +36,7 @@ firestore-debug.log
 # Service account keys — never commit
 *service-account*.json
 *sa-key*.json
+serviceAccount*.json
 
 # Claude Code local settings
 .claude/settings.local.json
