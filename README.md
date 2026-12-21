@@ -82,7 +82,7 @@ Everything specific to Orono is written into the files below. Search the `fireba
 | `firebase/public/js/domain.js` | `ALLOWED_DOMAIN`, for example `'@yourdistrict.org'` |
 | `firebase/firestore.rules` | The domain pattern in `isOrono()` (`.*@orono[.]k12[.]mn[.]us`) |
 | `firebase/storage.rules` | The same domain pattern in its own `isOrono()` |
-| `firebase/functions/index.js` | The domain in `assertAllowed`, `statusSubscribe` and `parseStaffRows`; `SUBSCRIPTION_ACTION_URL` (your project ID); `STAFF_SHEET_DEFAULT` (set it to `''`, then choose your own sheet on the Admin page); `STAFF_SA_HINT` (your project number); the default sender name |
+| `firebase/functions/index.js` | The domain in `assertAllowed`, `statusSubscribe` and `parseStaffRows`; `SUBSCRIPTION_ACTION_URL` (your project ID); `STAFF_SA_HINT` (your project number); the default sender name |
 | `firebase/functions/lib/notify.js` | `SITE` (your site's address) and the district name in the email wording |
 | `firebase/functions/lib/gmail.js` | The default sender name |
 | `firebase/public/admin.html` | The domain check when adding a user, and the example addresses in the inputs |

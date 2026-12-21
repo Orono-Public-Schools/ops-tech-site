@@ -177,6 +177,12 @@ exports.checkNow = onCall({ timeoutSeconds: 150, memory: '512MiB', secrets: [GMA
 const SUBSCRIPTION_ACTION_URL =
   'https://us-central1-ops-tech-ed432.cloudfunctions.net/statusSubscriptionAction';
 const MAX_SUBSCRIBERS = 3000;
+// statusSubscribe needs no sign-in, so without limits anyone could make it
+// send confirmation emails to staff over and over. One email per address per
+// RESEND_COOLDOWN_MS, and at most SUBSCRIBE_HOURLY_LIMIT requests an hour
+// across the site (generous enough for a burst after the page is announced).
+const RESEND_COOLDOWN_MS = 10 * 60 * 1000;
+const SUBSCRIBE_HOURLY_LIMIT = 100;
 
 function subscriptionUrl(action, email, token) {
   return SUBSCRIPTION_ACTION_URL + '?action=' + action +
@@ -196,6 +202,18 @@ exports.statusSubscribe = onCall({ secrets: [GMAIL_SA_KEY] }, async (req) => {
   const existing = await ref.get();
   if (existing.exists && existing.get('verified') === true) {
     return { success: true, message: 'You are already subscribed!' };
+  }
+
+  const lastSent = existing.exists && existing.get('createdAt');
+  if (lastSent && Date.now() - lastSent.toMillis() < RESEND_COOLDOWN_MS) {
+    return { success: true, message: 'We already sent you a confirmation email. Check your inbox (and spam folder).' };
+  }
+
+  const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+  const recentSnap = await db.collection('statusSubscribers')
+    .where('createdAt', '>', hourAgo).count().get();
+  if (recentSnap.data().count >= SUBSCRIBE_HOURLY_LIMIT) {
+    return { success: false, message: 'Too many sign-ups right now. Please try again in an hour.' };
   }
 
   const countSnap = await db.collection('statusSubscribers').count().get();
@@ -389,8 +407,9 @@ exports.sendEmail = onCall({ secrets: [GMAIL_SA_KEY] }, async (req) => {
 // Same sheet and column order that PaperPal and OronoHR sync from:
 //   OneSync ID | Building Initials | Username | Email | Employee ID | Last Name | First Name | Title
 // The sheet must be shared (Viewer) with the functions' runtime service account.
+// The sheet ID is set on the Admin page (config/staffSync.sheetId), never in
+// code: this repository is public and the sheet holds employee IDs.
 
-const STAFF_SHEET_DEFAULT = '1uvr4MN3DhNyHKxxZuVeT_Tag3U6EpkRxr3s82plIqbU';
 const STAFF_SHEET_RANGE_DEFAULT = 'A:H';
 const STAFF_SA_HINT = '770722055544-compute@developer.gserviceaccount.com';
 
@@ -419,10 +438,14 @@ async function performStaffSync(source, triggeredBy) {
   const cfgRef = db.doc('config/staffSync');
   const cfgSnap = await cfgRef.get();
   const cfg = cfgSnap.exists ? cfgSnap.data() : {};
-  const sheetId = (cfg.sheetId || '').trim() || STAFF_SHEET_DEFAULT;
+  const sheetId = (cfg.sheetId || '').trim();
   const range = (cfg.range || '').trim() || STAFF_SHEET_RANGE_DEFAULT;
 
   try {
+    if (!sheetId) {
+      throw new HttpsError('failed-precondition',
+        'No staff sheet set. Enter the Google Sheet ID on the Admin page and save.');
+    }
     const auth = new google.auth.GoogleAuth({
       scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly']
     });
